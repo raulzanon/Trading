@@ -289,5 +289,131 @@ $("entrega").addEventListener("submit", e => {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 });
 </script>
+<script>
+(() => {
+  "use strict";
+
+  const cabecera = document.querySelector("main header");
+  const paneles = document.getElementById("paneles");
+  const nombre = document.getElementById("nombre");
+  if (!cabecera || !paneles || !nombre) return;
+
+  // Incluye las respuestas escritas y las opciones de los tests.
+  const campos = [...paneles.querySelectorAll("textarea, input[type=radio]")];
+  const leer = campo => campo.type === "radio" ? campo.checked : campo.value;
+  const ficha = cabecera.querySelector("h1").textContent.trim();
+  const firma = campos.map(campo =>
+    campo.type === "radio"
+      ? ["opción", campo.name, campo.value]
+      : ["texto", campo.id, campo.labels[0]?.textContent.trim() || ""]
+  );
+  const identificador = JSON.stringify([ficha, firma]);
+
+  const barra = document.createElement("div");
+  barra.style.cssText = "display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1rem";
+
+  function boton(texto) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = texto;
+    barra.append(b);
+    return b;
+  }
+
+  const guardar = boton("Guardar borrador");
+  const cargar = boton("Cargar borrador");
+  const archivo = document.createElement("input");
+  archivo.type = "file";
+  archivo.accept = ".json,application/json";
+  archivo.hidden = true;
+
+  const aviso = document.createElement("p");
+  aviso.setAttribute("role", "status");
+  cabecera.append(barra, archivo, aviso);
+
+  // Sustituye el recordatorio anterior por uno que contempla el borrador.
+  const instrucciones = cabecera.querySelector("h1 + p");
+  if (instrucciones) {
+    instrucciones.textContent =
+      "Lee los materiales y responde con tus palabras. Si no terminas, guarda un borrador antes de cerrar. Cuando termines, descarga el PDF.";
+  }
+
+  const paraArchivo = texto => texto
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-|-$/g, "");
+
+  guardar.addEventListener("click", () => {
+    const borrador = {
+      formato: "borrador-ficha-v1",
+      identificador,
+      nombre: nombre.value,
+      respuestas: campos.map(leer)
+    };
+    const url = URL.createObjectURL(new Blob(
+      [JSON.stringify(borrador, null, 2)],
+      { type: "application/json" }
+    ));
+    const enlace = document.createElement("a");
+    const alumno = paraArchivo(nombre.value);
+    enlace.href = url;
+    enlace.download =
+      `Borrador-${paraArchivo(ficha)}${alumno ? "-" + alumno : ""}.json`;
+    document.body.append(enlace);
+    enlace.click();
+    enlace.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    aviso.textContent =
+      "Comprueba la carpeta Descargas y guarda el archivo .json en tu carpeta personal.";
+  });
+
+  cargar.addEventListener("click", () => archivo.click());
+
+  archivo.addEventListener("change", async () => {
+    const seleccionado = archivo.files[0];
+    archivo.value = "";
+    if (!seleccionado) return;
+
+    let borrador;
+    try {
+      borrador = JSON.parse(await seleccionado.text());
+    } catch {
+      aviso.textContent = "No se ha podido leer el archivo. Selecciona un borrador .json.";
+      return;
+    }
+
+    if (!borrador || borrador.formato !== "borrador-ficha-v1" ||
+        borrador.identificador !== identificador) {
+      aviso.textContent = "Ese archivo no es un borrador de esta ficha o corresponde a otra versión.";
+      return;
+    }
+
+    const respuestas = borrador.respuestas;
+    if (typeof borrador.nombre !== "string" ||
+        !Array.isArray(respuestas) || respuestas.length !== campos.length ||
+        !campos.every((campo, i) => typeof respuestas[i] === typeof leer(campo))) {
+      aviso.textContent = "El borrador está incompleto o dañado. No se ha cambiado ninguna respuesta.";
+      return;
+    }
+
+    const hayTrabajo = nombre.value.trim() ||
+      campos.some(campo => campo.type === "radio" ? campo.checked : campo.value.trim());
+    if (hayTrabajo && !window.confirm(
+      "Cargar el borrador sustituirá lo que hay escrito o marcado en esta ficha. ¿Continuar?"
+    )) {
+      aviso.textContent = "Carga cancelada. Se han conservado tus respuestas.";
+      return;
+    }
+
+    nombre.value = borrador.nombre;
+    nombre.setCustomValidity("");
+    campos.forEach((campo, i) => {
+      if (campo.type === "radio") campo.checked = respuestas[i];
+      else campo.value = respuestas[i];
+    });
+    aviso.textContent = "Borrador cargado. Ya puedes continuar tu trabajo.";
+  });
+})();
+</script>
 </body>
 </html>
